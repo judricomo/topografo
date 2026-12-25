@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Topógrafo de bolsillo</title>
+<style>
+:root{--bg:#fff;--ink:#10201a;--soft:#e9efe9;--line:#b9c6bd;--hot:#c93400;--dim:#4c5c54}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:max(16px,env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+h1{font-size:30px;line-height:1.05;margin:8px 0 6px}h2{font-size:21px;margin:32px 0 8px}
+p{margin:6px 0 12px}.dim{color:var(--dim);font-size:15px}
+button,.btn{font:600 17px system-ui,sans-serif;min-height:50px;padding:10px 16px;border:2px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.main{background:var(--hot);border-color:var(--hot);color:#fff}
+button:disabled{opacity:.45}:focus-visible{outline:3px solid #0a66c2;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.row>*{flex:1 1 140px}
+input,select{font:17px system-ui,sans-serif;width:100%;min-height:48px;padding:8px 10px;border:2px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+input[type=checkbox]{width:24px;min-height:24px;height:24px;flex:none}
+label{display:block;font-size:15px;font-weight:600}.chk{display:flex;gap:10px;align-items:center;font-size:17px;margin:10px 0}
+#plan{display:block;width:100%;aspect-ratio:1/1;background:var(--soft);border-radius:12px;margin:14px 0}
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:4px 5px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+td input{min-height:44px;font-size:16px;padding:4px 6px}td button{min-height:44px;min-width:44px;padding:0;border-color:var(--line)}
+.box{background:var(--soft);border-radius:12px;padding:12px 14px;margin:12px 0}.warn{color:var(--hot);font-weight:600}
+summary{min-height:44px;padding:10px 0;font-weight:700}
+#msg{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:30;background:var(--ink);color:#fff;border-radius:10px;padding:14px 16px;max-width:640px;margin:auto}
+#ask{position:fixed;inset:0;z-index:40;background:#000a;display:flex;align-items:center;padding:20px}#ask>div{background:#fff;border-radius:14px;padding:18px;max-width:460px;margin:auto}
+/* Durante la RA la página debe ser transparente para ver la cámara */
+html.xr,html.xr body{background:transparent}html.xr main{display:none}
+#ar{position:fixed;inset:0;z-index:20;color:#fff;overflow:hidden}
+#ar .top{position:absolute;left:0;right:0;top:0;padding:max(14px,env(safe-area-inset-top)) 16px 12px;background:#000b}
+#xyz{white-space:pre-wrap;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}#hint{font-size:16px;min-height:46px}
+#ar .bottom{position:absolute;left:0;right:0;bottom:0;padding:12px 16px calc(16px + env(safe-area-inset-bottom));background:#000b}
+#ar button{width:100%}#measure{min-height:68px;font-size:21px}
+#aim{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #0008,inset 0 0 0 2px #0008}
+#aim::after{content:"";position:absolute;inset:16px;background:#fff;border-radius:50%}#aim.ok{border-color:#ffb199}#aim.ok::after{background:#ff5a1f}
+#marks b{position:absolute;transform:translate(-50%,-50%);background:var(--hot);border:2px solid #fff;border-radius:16px;padding:1px 9px;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Topógrafo de bolsillo</h1>
+  <p id="status" class="dim"></p>
+  <button id="startAR" class="main" style="width:100%">Medir con la cámara</button>
+  <p id="arHelp" class="dim"></p>
+  <a id="clip" class="btn" style="width:100%" hidden>Abrir con Needle Go</a>
+
+  <details>
+    <summary>Cómo medir bien</summary>
+    <ol>
+      <li>Usa el iPhone cerrado y en vertical. Evita el mediodía con sol muy fuerte.</li>
+      <li>Marca el punto 0 con una estaca. El eje Y será hacia donde miras al marcarlo.</li>
+      <li>Camina despacio, con la cámara viendo el suelo unos 2 m adelante. No la tapes.</li>
+      <li>Pon la mira sobre el punto, toca Medir y quédate quieto un segundo.</li>
+      <li>Vuelve a la estaca y toca Cerrar en 0. Ahí ves el error real.</li>
+      <li>Copia el CSV o el enlace antes de salir. La cámara se abre en otra ventana y sus datos pueden borrarse.</li>
+    </ol>
+  </details>
+
+  <svg id="plan" role="img" aria-label="Planta con los puntos medidos"></svg>
+  <div id="closure" class="box" hidden></div>
+  <label class="chk" id="corrWrap" hidden><input type="checkbox" id="corr"> Repartir el error de cierre entre los puntos</label>
+
+  <section id="pts" hidden>
+    <h2>Puntos (metros)</h2>
+    <table><thead><tr><th>Nombre</th><th>X</th><th>Y</th><th>Z</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+    <p id="axes" class="dim"></p>
+  </section>
+
+  <section id="check" hidden>
+    <h2>Comprobar con cinta</h2>
+    <div class="row"><label>Desde<select id="ca"></select></label><label>Hasta<select id="cb"></select></label><label>Cinta (m)<input id="tape" inputmode="decimal" placeholder="Opcional"></label></div>
+    <div id="checkOut" class="box"></div>
+  </section>
+
+  <section id="out" hidden>
+    <h2>Guardar y exportar</h2>
+    <div class="row"><button id="share" class="main">Compartir CSV</button><button id="copy">Copiar CSV</button></div>
+    <div class="row"><button id="link">Copiar enlace con los datos</button><button id="down">Descargar CSV</button></div>
+    <p class="dim">El enlace lleva los puntos dentro. Ábrelo en Safari para seguir allí.</p>
+    <textarea id="raw" readonly hidden style="width:100%;height:140px;font-size:16px"></textarea>
+  </section>
+
+  <h2>Orientar al norte</h2>
+  <p class="dim">Párate en el punto 0, pon el iPhone plano apuntando hacia el eje Y y lee la brújula. Solo gira el plano; no cambia las distancias.</p>
+  <div class="row"><label>Rumbo del eje Y (°)<input id="rumbo" inputmode="decimal" placeholder="Sin orientar"></label><button id="readR" style="align-self:end">Leer brújula</button></div>
+
+  <details id="man">
+    <summary>Agregar un punto a mano (inclinómetro + cinta)</summary>
+    <p class="dim">Párate en un punto conocido. Apunta el borde superior del iPhone a una marca sobre el punto nuevo, puesta a la misma altura del suelo que tu iPhone. Mide la distancia inclinada entre los dos.</p>
+    <div class="row"><label>Desde<select id="from"></select></label><label>Distancia (m)<input id="dist" inputmode="decimal"></label></div>
+    <div class="row"><label>Inclinación (°)<input id="incl" inputmode="text" placeholder="Sube +, baja −"></label><label>Rumbo desde el norte (°)<input id="az" inputmode="decimal"></label></div>
+    <div class="row"><button id="readM">Leer sensores</button><button id="addM" class="main">Agregar punto</button></div>
+    <p id="sens" class="dim"></p>
+  </details>
+
+  <h2>Ajustes</h2>
+  <label>Altura del iPhone sobre el suelo (m)<input id="height" inputmode="decimal"></label>
+  <p class="dim">Solo se usa cuando la cámara no logra detectar el suelo.</p>
+  <button id="reset">Borrar y empezar de nuevo</button>
+</main>
+
+<div id="ar" hidden>
+  <div id="marks"></div><div id="aim"></div>
+  <div class="top"><div id="xyz">Mueve el iPhone despacio</div><div id="hint"></div></div>
+  <div class="bottom">
+    <button id="measure" class="main">Marcar 0,0,0</button>
+    <div class="row" style="margin-bottom:0"><button id="undo">Deshacer</button><button id="close0">Cerrar en 0</button><button id="exit">Terminar</button></div>
+  </div>
+</div>
+<div id="ask" hidden><div role="dialog" aria-modal="true"><p id="askT"></p><div class="row"><button id="askN">Cancelar</button><button id="askY" class="main">Continuar</button></div></div></div>
+<div id="msg" role="status" hidden></div>
+
+<script>
+{
+'use strict';
+const $=i=>document.getElementById(i), KEY='topo.v1';
+const fresh=()=>({v:1,next:0,pts:[],closure:null,corr:true,rumbo:null,height:1.4});
+let S=fresh();
+const num=t=>{t=String(t).trim().replace('−','-').replace(',','.');return t!==''&&isFinite(t)?+t:null};
+const f2=n=>(Math.abs(n)<.005?0:n).toFixed(2);
+const rad=Math.PI/180;
+
+/* ---------- Modelo ---------- */
+// Punto de cámara: {id,name,p:[x,y,z] sin corregir,s:recorrido,m:'mira'|'altura',sd,bad,t}
+// Punto manual:    {id,name,from,d,inc,az,m:'manual',t}
+function valid(o){
+  const n=Number.isFinite, ids=new Set();
+  if(!o||o.v!==1||!Array.isArray(o.pts)||o.pts.length>5000)return false;
+  for(const p of o.pts){
+    if(!p||!Number.isInteger(p.id)||ids.has(p.id)||typeof p.name!=='string')return false;
+    if(p.m==='manual'){if(!ids.has(p.from)||![p.d,p.inc,p.az].every(n))return false}
+    else if(!Array.isArray(p.p)||p.p.length!==3||!p.p.every(n)||!n(p.s))return false;
+    ids.add(p.id);
+  }
+  if(o.pts.length&&o.pts[0].id!==0)return false;
+  if(o.closure&&(!Array.isArray(o.closure.e)||o.closure.e.length!==3||!o.closure.e.every(n)||!n(o.closure.S)))return false;
+  if(o.rumbo!==null&&!n(o.rumbo))return false;
+  return n(o.height)&&Number.isInteger(o.next)&&o.pts.every(p=>p.id<o.next);
+}
+function solve(corr=S.corr){
+  const r=(S.rumbo||0)*rad,c=Math.cos(r),s=Math.sin(r),map=new Map();
+  for(const p of S.pts){
+    let q;
+    if(p.m==='manual'){
+      const b=map.get(p.from),h=p.d*Math.cos(p.inc*rad);
+      q=[b[0]+h*Math.sin(p.az*rad),b[1]+h*Math.cos(p.az*rad),b[2]+p.d*Math.sin(p.inc*rad)];
+    }else{
+      const k=corr&&S.closure&&S.closure.S>0?Math.min(1,p.s/S.closure.S):0,e=S.closure?S.closure.e:[0,0,0];
+      const x=p.p[0]-k*e[0],y=p.p[1]-k*e[1];
+      q=[x*c+y*s,-x*s+y*c,p.p[2]-k*e[2]];
+    }
+    map.set(p.id,q);
+  }
+  return map;
+}
+const camPts=()=>S.pts.filter(p=>p.m!=='manual'&&p.id!==0);
+const north=()=>S.rumbo!==null||!camPts().length;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function csv(){
+  const a=solve(),b=solve(false),q=t=>{t=/^[=+\-@]/.test(t)?"'"+t:t;return /[",\n]/.test(t)?'"'+t.replace(/"/g,'""')+'"':t};
+  const L=['id,nombre,x_m,y_m,z_m,x_sin_corregir,y_sin_corregir,z_sin_corregir,metodo,dudoso,hora'];
+  for(const p of S.pts)L.push([p.id,q(p.name),...a.get(p.id).map(n=>n.toFixed(3)),...b.get(p.id).map(n=>n.toFixed(3)),p.m,p.bad?'si':'no',p.t||''].join(','));
+  return L.join('\n')+'\n';
+}
+const enc=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const dec=t=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
+
+/* ---------- Avisos ---------- */
+let mt;const say=t=>{$('msg').textContent=t;$('msg').hidden=false;clearTimeout(mt);mt=setTimeout(()=>$('msg').hidden=true,5000)};
+const ask=(t,yes)=>{$('askT').textContent=t;$('ask').hidden=false;$('askN').onclick=()=>$('ask').hidden=true;$('askY').onclick=()=>{$('ask').hidden=true;yes()}};
+
+/* ---------- Dibujo ---------- */
+const el=(t,a,x)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;return e};
+function drawPlan(pos){
+  const g=$('plan');g.replaceChildren();g.setAttribute('viewBox','0 0 360 360');
+  const txt=(x,y,t,o={})=>g.append(el('text',{x,y,'font-size':13,'font-weight':600,fill:'#10201a',...o},t));
+  if(S.pts.length<2){txt(180,174,S.pts.length?'Falta medir el primer punto':'Aún no hay puntos',{'text-anchor':'middle','font-size':18});txt(180,198,'Aquí verás la planta con sus alturas',{'text-anchor':'middle','font-weight':400});return}
+  const P=[...pos.values()],xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);
+  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys),w=Math.max(x1-x0,y1-y0,1),k=250/w;
+  const X=x=>180+(x-(x0+x1)/2)*k,Y=y=>172-(y-(y0+y1)/2)*k;
+  for(const p of S.pts){
+    const q=pos.get(p.id);
+    g.append(el('circle',{cx:X(q[0]),cy:Y(q[1]),r:p.id?5:8,fill:p.bad?'#fff':p.id?'#10201a':'#c93400',stroke:p.id?'#10201a':'#c93400','stroke-width':2}));
+    const right=X(q[0])>270;txt(X(q[0])+(right?-10:10),Y(q[1])+4,p.name+'  '+f2(q[2]),{'text-anchor':right?'end':'start'});
+  }
+  const st=[.5,1,2,5,10,20,50,100,200].filter(v=>v*k<=110).pop()||.5;
+  g.append(el('path',{d:`M20 344h${st*k}`,stroke:'#10201a','stroke-width':4}));txt(20,334,st+' m');
+  txt(340,342,north()?'↑ Norte':'↑ Eje Y',{'text-anchor':'end'});
+}
+function opts(s){const v=s.value;s.replaceChildren(...S.pts.map(p=>new Option(p.name,p.id)));if(S.pts.some(p=>String(p.id)===v))s.value=v}
+function drawCheck(pos){
+  const a=pos.get(+$('ca').value),b=pos.get(+$('cb').value),o=$('checkOut');if(!a||!b)return;
+  const d=b.map((v,i)=>v-a[i]),h=Math.hypot(d[0],d[1]),D=Math.hypot(h,d[2]),t=num($('tape').value);
+  o.textContent=`Distancia ${f2(D)} m · horizontal ${f2(h)} m · desnivel ${f2(d[2])} m`+(h>.05?` · pendiente ${(d[2]/h*100).toFixed(0)}%`:'')+(t>0?`. Diferencia con la cinta: ${f2(D-t)} m (${(Math.abs(D-t)/t*100).toFixed(1)}%)`:'');
+}
+function render(){
+  save();const pos=solve(),n=S.pts.length;
+  $('status').textContent=n?`${n} ${n===1?'punto':'puntos'} en este levantamiento`:'Marca un punto 0, camina y mide. Sales con X, Y, Z en metros.';
+  drawPlan(pos);
+  $('pts').hidden=$('out').hidden=!n;$('check').hidden=n<2;
+  $('tb').replaceChildren(...S.pts.map(p=>{
+    const tr=document.createElement('tr'),td=x=>{const c=document.createElement('td');c.append(x);tr.append(c)};
+    const i=document.createElement('input');i.value=p.name;i.maxLength=30;i.setAttribute('aria-label','Nombre del punto '+p.id);i.onchange=()=>{p.name=i.value.trim()||'P'+p.id;render()};td(i);
+    pos.get(p.id).forEach(v=>td(f2(v)));
+    if(p.id){const b=document.createElement('button');b.textContent='×';b.setAttribute('aria-label','Borrar '+p.name);b.onclick=()=>{
+      if(S.pts.some(o=>o.from===p.id))return say('Otro punto manual depende de este. Borra ese primero.');
+      ask('¿Borrar '+p.name+'?',()=>{S.pts=S.pts.filter(o=>o!==p);render()})};td(b)}else td('');
+    return tr}));
+  const bad=S.pts.filter(p=>p.bad).map(p=>p.name);
+  $('axes').textContent=(north()?'X es este y Y es norte.':'Y es hacia donde mirabas al marcar el punto 0; X, a la derecha.')+(bad.length?' Dudosos, conviene repetirlos: '+bad.join(', ')+'.':'');
+  const c=S.closure;$('closure').hidden=$('corrWrap').hidden=!c;$('corr').checked=S.corr;
+  if(c){const e=Math.hypot(...c.e),pc=c.S>0?e/c.S*100:0;$('closure').textContent=`Error de cierre: ${f2(e)} m tras caminar ${c.S.toFixed(0)} m (${pc.toFixed(1)}%). En altura: ${f2(c.e[2])} m.`+(pc>3?' Es alto: conviene repetir el recorrido.':'');$('closure').classList.toggle('warn',pc>3)}
+  opts($('ca'));const first=!$('cb').options.length;opts($('cb'));if((first||$('cb').value===$('ca').value)&&n>1&&!$('tape').value)$('cb').value=S.pts[n-1].id;opts($('from'));
+  drawCheck(pos);
+  $('rumbo').value=S.rumbo??'';$('height').value=S.height;
+}
+
+/* ---------- Sensores de orientación ---------- */
+let ori=null;
+async function sensors(){
+  const D=window.DeviceOrientationEvent;if(!D)throw Error('Este navegador no da acceso a los sensores. Escribe los valores.');
+  if(D.requestPermission&&await D.requestPermission()!=='granted')throw Error('Falta el permiso de movimiento. Escribe los valores o recarga y acéptalo.');
+  const L=[];const h=e=>{if(e.beta!=null)L.push({b:e.beta,c:e.webkitCompassHeading,a:e.webkitCompassAccuracy})};
+  addEventListener('deviceorientation',h);await new Promise(r=>setTimeout(r,1200));removeEventListener('deviceorientation',h);
+  if(!L.length)throw Error('No llegaron datos de los sensores. Escribe los valores.');
+  const C=L.filter(o=>Number.isFinite(o.c)&&o.a>=0);
+  const sx=C.reduce((t,o)=>t+Math.sin(o.c*rad),0),cx=C.reduce((t,o)=>t+Math.cos(o.c*rad),0);
+  return {inc:L.reduce((t,o)=>t+o.b,0)/L.length,az:C.length?(Math.atan2(sx,cx)/rad+360)%360:null,acc:C.length?C[C.length-1].a:null};
+}
+$('readR').onclick=async()=>{try{const o=await sensors();if(o.az===null)throw Error('No hay lectura de brújula. Escribe el rumbo.');S.rumbo=+o.az.toFixed(1);render();say(`Rumbo ${S.rumbo}°, precisión de ±${Math.round(o.acc)}°`)}catch(e){say(e.message)}};
+$('readM').onclick=async()=>{try{const o=await sensors();$('incl').value=o.inc.toFixed(1);if(o.az!==null)$('az').value=o.az.toFixed(1);$('sens').textContent=o.az===null?'Sin brújula: escribe el rumbo.':`Brújula con ±${Math.round(o.acc)}° de precisión.`}catch(e){say(e.message)}};
+$('addM').onclick=()=>{
+  const d=num($('dist').value),inc=num($('incl').value),az=num($('az').value);
+  if(!(d>0)||inc===null||Math.abs(inc)>=90||az===null)return say('Revisa distancia, inclinación (entre −90 y 90) y rumbo.');
+  if(!north())return say('Primero orienta al norte los puntos de la cámara, arriba.');
+  S.pts.push({id:S.next,name:'P'+S.next,from:+$('from').value,d,inc,az,m:'manual',t:new Date().toISOString()});S.next++;
+  $('dist').value=$('incl').value=$('az').value='';render();say('Punto agregado')};
+$('man').ontoggle=()=>{if($('man').open&&!S.pts.length){origin();render()}};
+const origin=()=>{S.pts.push({id:0,name:'P0',p:[0,0,0],s:0,m:'mira',t:new Date().toISOString()});S.next=1};
+
+/* ---------- Realidad aumentada (WebXR) ---------- */
+const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let arOK=false;
+async function probe(){
+  try{arOK=!!navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar')}catch(e){arOK=false}
+  const pub=location.protocol==='https:';
+  $('clip').hidden=!(iOS&&pub);$('clip').href='https://appclip.needle.tools/ar?url='+encodeURIComponent(location.origin+location.pathname);
+  $('clip').classList.toggle('main',!arOK);$('startAR').hidden=!arOK;
+  $('arHelp').textContent=arOK?(iOS?'Si la cámara no abre, usa Needle Go.':'')
+    :!pub?'Para medir con la cámara, esta página debe estar publicada con una dirección https.'
+    :iOS?'Safari no puede medir solo. Needle Go abre esta misma página con la cámara, sin instalar una app. Empieza un levantamiento nuevo allí.'
+    :'Este navegador no permite medir con la cámara. Puedes agregar puntos a mano.';
+}
+probe();setTimeout(probe,1500);setTimeout(probe,4000);
+
+let X=null; // estado de la sesión
+$('startAR').onclick=()=>S.pts.length?ask('Medir con la cámara empieza un levantamiento nuevo y borra los puntos actuales. ¿Ya los exportaste?',startAR):startAR();
+async function startAR(){
+  let ses;
+  try{
+    $('ar').hidden=false;
+    ses=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['local'],optionalFeatures:['hit-test','dom-overlay'],domOverlay:{root:$('ar')}});
+    const gl=document.createElement('canvas').getContext('webgl',{xrCompatible:true,alpha:true});
+    if(gl.makeXRCompatible)try{await gl.makeXRCompatible()}catch(e){} // si de verdad no sirve, falla la línea siguiente
+    await ses.updateRenderState({baseLayer:new XRWebGLLayer(ses,gl)});
+    const ref=await ses.requestReferenceSpace('local');
+    X={ses,gl,ref,hit:null,O:null,F:null,path:0,last:null,lastT:0,cam:null,ground:null,job:null,bad:false,lost:false,dead:false};
+    if(ses.requestHitTestSource)try{X.hit=await ses.requestHitTestSource({space:await ses.requestReferenceSpace('viewer')})}catch(e){}
+    ref.addEventListener?.('reset',()=>{if(X&&X.O)X.dead=true});
+  }catch(e){try{ses&&ses.end()}catch(_){ }$('ar').hidden=true;X=null;return say('No se pudo abrir la cámara: '+(e.message||e.name))}
+  S={...fresh(),rumbo:null,height:S.height};save();
+  document.documentElement.classList.add('xr');$('marks').replaceChildren();ui();
+  ses.addEventListener('end',()=>{document.documentElement.classList.remove('xr');$('ar').hidden=true;X=null;render();if(S.pts.length>1)say('Exporta o copia el enlace antes de cerrar esta ventana.')});
+  ses.requestAnimationFrame(frame);
+}
+const local=p=>{const d=[p[0]-X.O[0],p[1]-X.O[1],p[2]-X.O[2]],F=X.F;return[-d[0]*F[1]+d[2]*F[0],d[0]*F[0]+d[2]*F[1],d[1]]};
+const world=q=>{const F=X.F;return[X.O[0]-q[0]*F[1]+q[1]*F[0],X.O[1]+q[2],X.O[2]+q[0]*F[0]+q[1]*F[1]]};
+function frame(t,fr){
+  if(!X)return;X.ses.requestAnimationFrame(frame);
+  const lay=X.ses.renderState.baseLayer,gl=X.gl;
+  if(lay){gl.bindFramebuffer(gl.FRAMEBUFFER,lay.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
+  const vp=fr.getViewerPose(X.ref);
+  X.lost=!vp||!!vp.emulatedPosition;
+  if(!vp){X.ground=null;if(X.O)X.bad=true;return live()}
+  const m=vp.transform.matrix,c=[m[12],m[13],m[14]];X.cam=c;X.m=m;
+  if(X.lost&&X.O)X.bad=true;
+  if(X.last){
+    const step=Math.hypot(c[0]-X.last[0],c[2]-X.last[2]);
+    // Un salto de más de 1 m entre cuadros seguidos es un fallo del seguimiento, no un paso
+    if(X.O&&step>1&&t-X.lastT<300)X.bad=true;
+    if(step>.05){X.path+=step;X.last=c}
+  }else X.last=c;
+  X.lastT=t;
+  let g=null;
+  if(X.hit){const h=fr.getHitTestResults(X.hit)[0],hp=h&&h.getPose(X.ref);
+    if(hp){const q=hp.transform.position,p=[q.x,q.y,q.z],d=Math.hypot(p[0]-c[0],p[1]-c[1],p[2]-c[2]);if(d<5&&p[1]<c[1]-.2)g=p}}
+  X.ground=g;
+  if(X.job){X.job.cam.push([c[0],c[1]-S.height,c[2]]);if(g)X.job.hit.push(g);if(X.lost)X.job.lost=true;if(t-(X.job.t0??=t)>800&&X.job.cam.length>5)finish()}
+  marks(vp);live();
+}
+const med=a=>{a=[...a].sort((x,y)=>x-y);return a[a.length>>1]};
+function finish(){
+  const j=X.job;X.job=null;
+  const useHit=j.hit.length>j.cam.length/2,L=useHit?j.hit:j.cam,p=[0,1,2].map(i=>med(L.map(v=>v[i])));
+  const sd=Math.sqrt(L.reduce((t,v)=>t+(v[0]-p[0])**2+(v[1]-p[1])**2+(v[2]-p[2])**2,0)/L.length);
+  if(sd>.12||j.lost){ui();X.note=j.lost?'Se perdió el seguimiento. Mueve despacio y repite.':'Te moviste. Repite quieto.';return}
+  X.note='';
+  const m=useHit?'mira':'altura';
+  if(!X.O){
+    // Dirección de avance: mezcla de "adelante" y "arriba" de la cámara; sirve aunque mires al suelo
+    const f=[-X.m[8],-X.m[9],-X.m[10]],u=[X.m[4],X.m[5],X.m[6]],h=[f[0]-f[1]*u[0],f[2]-f[1]*u[2]],n=Math.hypot(...h);
+    if(n<.2){X.note='Inclina un poco el iPhone hacia adelante y repite.';return ui()}
+    X.O=p;X.F=[h[0]/n,h[1]/n];X.path=0;X.last=X.cam;X.bad=false;origin();S.pts[0].m=m;
+  }else if(j.close){
+    S.closure={e:local(p),S:X.path};S.corr=true;
+    const e=Math.hypot(...S.closure.e);X.note=`Cierre: error de ${f2(e)} m en ${X.path.toFixed(0)} m (${X.path?(e/X.path*100).toFixed(1):0}%)`;
+  }else{
+    S.pts.push({id:S.next,name:'P'+S.next,p:local(p),s:X.path,m,sd:+sd.toFixed(3),bad:X.bad,t:new Date().toISOString()});S.next++;
+    X.note='P'+(S.next-1)+' guardado'+(X.bad?', pero es dudoso: el seguimiento falló':'');
+  }
+  navigator.vibrate?.(60);save();ui();
+}
+function ui(){
+  const n=S.pts.length;$('measure').textContent=X.job?'Quieto…':n?'Medir P'+S.next:'Marcar 0,0,0';
+  $('measure').disabled=!!X.job||X.dead;$('undo').disabled=!!X.job||n<2;$('close0').disabled=!!X.job||n<2||X.dead;
+}
+function live(){
+  $('aim').classList.toggle('ok',!!X.ground);
+  const p=X.ground||(X.cam&&[X.cam[0],X.cam[1]-S.height,X.cam[2]]);
+  if(X.O&&p){const q=local(p);$('xyz').textContent=`X ${f2(q[0])}   Y ${f2(q[1])}   Z ${f2(q[2])}`}
+  $('hint').textContent=X.dead?'El iPhone perdió su referencia. Toca Terminar, exporta y empieza otro levantamiento.'
+    :X.lost?'Seguimiento perdido. Apunta a zonas con textura y muévete despacio.'
+    :X.job?'No te muevas':(X.note?X.note+'. ':'')+(X.ground?'Suelo detectado en la mira.':'No veo el suelo: mediré justo debajo del iPhone.');
+  if(X.dead)ui();
+}
+function marks(vp){
+  const v=vp.views[0];if(!v)return;
+  const box=$('marks'),pts=X.O?S.pts.slice(-40):[];if(pts.length&&!pts.includes(S.pts[0]))pts.unshift(S.pts[0]);
+  while(box.children.length<pts.length)box.append(document.createElement('b'));while(box.children.length>pts.length)box.lastChild.remove();
+  const V=v.transform.inverse.matrix,P=v.projectionMatrix;
+  pts.forEach((p,i)=>{const w=[...world(p.p),1],mul=(M,a)=>[0,1,2,3].map(r=>M[r]*a[0]+M[r+4]*a[1]+M[r+8]*a[2]+M[r+12]*a[3]),c=mul(P,mul(V,w)),b=box.children[i];
+    b.hidden=c[3]<=0;b.textContent=p.name;b.style.left=(c[0]/c[3]*50+50)+'%';b.style.top=(50-c[1]/c[3]*50)+'%'});
+}
+$('measure').onclick=()=>{if(X&&!X.job&&!X.dead){X.job={cam:[],hit:[]};ui()}};
+$('close0').onclick=()=>{if(X&&!X.job&&!X.dead){X.job={cam:[],hit:[],close:true};ui()}};
+$('undo').onclick=()=>{if(!X)return;if(S.closure){S.closure=null;X.note='Cierre borrado'}else if(S.pts.length>1){X.note=S.pts.pop().name+' borrado'}save();ui()};
+$('exit').onclick=()=>X&&X.ses.end();
+
+/* ---------- Exportar ---------- */
+const showRaw=t=>{$('raw').hidden=false;$('raw').value=t;$('raw').focus();$('raw').select()};
+const clip=async(t,ok)=>{try{await navigator.clipboard.writeText(t);say(ok)}catch(e){showRaw(t);say('Copia el texto seleccionado.')}};
+$('copy').onclick=()=>clip(csv(),'CSV copiado');
+$('link').onclick=()=>clip(location.origin+location.pathname+'#d='+enc(S),'Enlace copiado. Pégalo en Safari o en Notas.');
+$('down').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv()],{type:'text/csv'}));a.download='levantamiento.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)};
+$('share').onclick=async()=>{
+  const file=new File([csv()],'levantamiento.csv',{type:'text/csv'});
+  try{if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else if(navigator.share)await navigator.share({text:csv()});else await clip(csv(),'No se puede compartir aquí: CSV copiado')}
+  catch(e){if(e.name!=='AbortError')clip(csv(),'No se pudo compartir: CSV copiado')}};
+
+/* ---------- Eventos y arranque ---------- */
+$('corr').onchange=()=>{S.corr=$('corr').checked;render()};
+$('rumbo').onchange=()=>{const t=$('rumbo').value.trim(),v=num(t);if(t&&v===null)say('El rumbo debe ser un número.');else S.rumbo=v===null?null:((v%360)+360)%360;render()};
+$('height').onchange=()=>{const v=num($('height').value);if(v>0&&v<3)S.height=v;else say('Escribe una altura entre 0 y 3 m.');render()};
+for(const i of['ca','cb','tape'])$(i).oninput=()=>drawCheck(solve());
+$('reset').onclick=()=>ask('Se borrarán todos los puntos. No se puede deshacer.',()=>{S={...fresh(),height:S.height};render()});
+try{const o=JSON.parse(localStorage.getItem(KEY));if(valid(o))S=o}catch(e){}
+function fromLink(){
+  if(!location.hash.startsWith('#d='))return;
+  let o=null;try{o=dec(location.hash.slice(3))}catch(e){}
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!valid(o))return say('El enlace está incompleto o dañado.');
+  const go=()=>{S=o;render();say('Levantamiento cargado')};
+  S.pts.length&&JSON.stringify(S)!==JSON.stringify(o)?ask('Este enlace reemplazará los puntos guardados aquí. ¿Continuar?',go):go();
+}
+render();fromLink();addEventListener('hashchange',fromLink);
+}
+</script>
+</body>
+</html>
